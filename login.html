@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - CaririExpress Entregador</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <div class="flex-between mb-20">
+            <div>
+                <h1 class="text-green">CaririExpress</h1>
+                <p id="entregadorNome" class="text-gray">Olá, Entregador</p>
+            </div>
+            <div>
+                <button id="perfilBtn" class="btn-icon">👤</button>
+            </div>
+        </div>
+        
+        <!-- Status toggle -->
+        <div class="status-toggle mb-20">
+            <span class="status-text" id="statusText">Offline</span>
+            <label class="switch">
+                <input type="checkbox" id="statusSwitch">
+                <span class="slider"></span>
+            </label>
+        </div>
+        
+        <!-- Ganhos do dia -->
+        <div class="ride-card mb-20">
+            <div class="flex-between mb-10">
+                <span>Ganhos de hoje:</span>
+                <span id="ganhosHoje" class="text-green" style="font-size: 24px;">R$ 0,00</span>
+            </div>
+            <div class="flex-between">
+                <span>Corridas hoje:</span>
+                <span id="corridasHoje" class="text-green">0</span>
+            </div>
+        </div>
+        
+        <!-- Novas solicitações -->
+        <h3 class="mb-10">🔔 Novas solicitações</h3>
+        <div id="solicitacoesContainer" class="mb-20">
+            <!-- Lista será preenchida via JS -->
+        </div>
+        
+        <!-- Mapa com clientes próximos -->
+        <h3 class="mb-10">🗺️ Clientes próximos</h3>
+        <div class="map-container mb-20">
+            <div id="dashboardMap" style="height: 200px;"></div>
+        </div>
+        
+        <!-- Últimas corridas -->
+        <h3 class="mb-10">📋 Últimas corridas</h3>
+        <div id="ultimasCorridas" class="list-container">
+            <!-- Lista será preenchida via JS -->
+        </div>
+    </div>
+    
+    <!-- Menu inferior -->
+    <nav class="bottom-nav">
+        <a href="dashboard.html" class="nav-item active">
+            <span class="nav-icon">🏠</span>
+            <span>Início</span>
+        </a>
+        <a href="corridas.html" class="nav-item">
+            <span class="nav-icon">📋</span>
+            <span>Corridas</span>
+        </a>
+        <a href="ganhos.html" class="nav-item">
+            <span class="nav-icon">💰</span>
+            <span>Ganhos</span>
+        </a>
+        <a href="perfil.html" class="nav-item">
+            <span class="nav-icon">👤</span>
+            <span>Perfil</span>
+        </a>
+    </nav>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-storage.js"></script>
+    <script src="https://maps.googleapis.com/maps/api/js?key=SUA_API_KEY&libraries=places,geometry"></script>
+    <script src="../js/firebase-config.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/maps.js"></script>
+    <script>
+        const mapManager = new MapManager();
+        let entregadorId = null;
+        let online = false;
+        let currentLocation = null;
+        
+        // Verificar autenticação
+        auth.onAuthStateChanged(async user => {
+            if (user) {
+                entregadorId = user.uid;
+                
+                // Verificar se entregador está aprovado
+                const entregadorData = await getEntregadorData(user.uid);
+                if (entregadorData.exists()) {
+                    const data = entregadorData.val();
+                    
+                    if (!data.aprovado) {
+                        Utils.showNotification('Aguardando aprovação do administrador', 'warning');
+                        document.getElementById('statusSwitch').disabled = true;
+                    }
+                    
+                    document.getElementById('entregadorNome').textContent = `Olá, ${data.nome.split(' ')[0]}`;
+                    document.getElementById('statusSwitch').checked = data.status === 'online';
+                    atualizarStatusUI(data.status === 'online');
+                    
+                    // Iniciar rastreamento de localização
+                    iniciarRastreamento();
+                    
+                    // Carregar dados
+                    carregarSolicitacoes();
+                    carregarGanhosHoje();
+                    carregarUltimasCorridas();
+                }
+            } else {
+                window.location.href = 'login.html';
+            }
+        });
+        
+        // Toggle status
+        document.getElementById('statusSwitch').addEventListener('change', async (e) => {
+            const isOnline = e.target.checked;
+            
+            if (isOnline && !currentLocation) {
+                Utils.showNotification('Aguardando localização...', 'warning');
+                e.target.checked = false;
+                return;
+            }
+            
+            online = isOnline;
+            await updateEntregadorStatus(entregadorId, isOnline ? 'online' : 'offline');
+            atualizarStatusUI(isOnline);
+            
+            if (isOnline) {
+                Utils.showNotification('Você está online!', 'success');
+            } else {
+                Utils.showNotification('Você está offline', 'info');
+            }
+        });
+        
+        function atualizarStatusUI(isOnline) {
+            const statusText = document.getElementById('statusText');
+            if (isOnline) {
+                statusText.textContent = 'Online';
+                statusText.classList.add('status-online');
+                statusText.classList.remove('status-offline');
+            } else {
+                statusText.textContent = 'Offline';
+                statusText.classList.add('status-offline');
+                statusText.classList.remove('status-online');
+            }
+        }
+        
+        function iniciarRastreamento() {
+            mapManager.watchLocation(location => {
+                currentLocation = location;
+                
+                // Atualizar localização no Firebase
+                if (online) {
+                    updateEntregadorLocation(entregadorId, location.lat, location.lng);
+                }
+                
+                // Atualizar mapa
+                if (!mapManager.map) {
+                    mapManager.initMap('dashboardMap', {
+                        center: location,
+                        zoom: 14,
+                        disableDefaultUI: true
+                    });
+                    mapManager.addUserMarker();
+                } else {
+                    mapManager.map.setCenter(location);
+                }
+            });
+        }
+        
+        function carregarSolicitacoes() {
+            if (!entregadorId) return;
+            
+            corridasRef.orderByChild('status').equalTo('pendente').on('value', snapshot => {
+                const container = document.getElementById('solicitacoesContainer');
+                container.innerHTML = '';
+                
+                let count = 0;
+                snapshot.forEach(child => {
+                    const corrida = child.val();
+                    
+                    // Verificar distância se tiver localização
+                    if (currentLocation && corrida.origem) {
+                        const distance = Utils.calculateDistance(
+                            currentLocation.lat, currentLocation.lng,
+                            corrida.origem.lat, corrida.origem.lng
+                        );
+                        
+                        if (distance <= 10) { // Raio de 10km
+                            count++;
+                            container.innerHTML += criarCardSolicitacao(child.key, corrida, distance);
+                        }
+                    }
+                });
+                
+                if (count === 0) {
+                    container.innerHTML = '<p class="text-center text-gray">Nenhuma solicitação no momento</p>';
+                }
+                
+                // Adicionar eventos aos botões
+                document.querySelectorAll('.btn-accept').forEach(btn => {
+                    btn.addEventListener('click', aceitarCorrida);
+                });
+                
+                document.querySelectorAll('.btn-reject').forEach(btn => {
+                    btn.addEventListener('click', rejeitarCorrida);
+                });
+            });
+        }
+        
+        function criarCardSolicitacao(id, corrida, distance) {
+            return `
+                <div class="ride-card" data-corrida-id="${id}">
+                    <div class="ride-header">
+                        <span class="service-type">${corrida.serviceType}</span>
+                        <span class="ride-distance">${distance} km</span>
+                    </div>
+                    <div class="flex-between mb-10">
+                        <span>Cliente:</span>
+                        <span>${corrida.clienteNome}</span>
+                    </div>
+                    <div class="flex-between mb-10">
+                        <span>Origem:</span>
+                        <span>${corrida.origem.address.substring(0, 20)}...</span>
+                    </div>
+                    <div class="flex-between mb-10">
+                        <span>Destino:</span>
+                        <span>${corrida.destino.address.substring(0, 20)}...</span>
+                    </div>
+                    <div class="flex-between mb-10">
+                        <span>Valor:</span>
+                        <span class="ride-price">${Utils.formatPrice(corrida.price)}</span>
+                    </div>
+                    <div class="ride-actions">
+                        <button class="btn-accept" data-corrida-id="${id}">Aceitar</button>
+                        <button class="btn-reject" data-corrida-id="${id}">Recusar</button>
+                    </div>
+                </div>
+            `;
+        }
+        
+        async function aceitarCorrida(e) {
+            const corridaId = e.target.dataset.corridaId;
+            
+            Utils.showLoading();
+            
+            try {
+                await updateCorrida(corridaId, {
+                    status: 'aceita',
+                    entregadorId: entregadorId,
+                    entregadorNome: document.getElementById('entregadorNome').textContent.replace('Olá, ', ''),
+                    entregadorTelefone: (await getEntregadorData(entregadorId)).val().telefone
+                });
+                
+                Utils.hideLoading();
+                Utils.showNotification('Corrida aceita!', 'success');
+                
+                // Redirecionar para o mapa
+                window.location.href = `mapa-entregador.html?corridaId=${corridaId}`;
+            } catch (error) {
+                Utils.hideLoading();
+                Utils.showNotification('Erro ao aceitar corrida', 'error');
+            }
+        }
+        
+        function rejeitarCorrida(e) {
+            const card = e.target.closest('.ride-card');
+            card.style.animation = 'slideOut 0.3s ease';
+            setTimeout(() => card.remove(), 300);
+        }
+        
+        async function carregarGanhosHoje() {
+            const hoje = new Date();
+            hoje.setHours(0, 0, 0, 0);
+            
+            const snapshot = await corridasRef
+                .orderByChild('entregadorId')
+                .equalTo(entregadorId)
+                .once('value');
+            
+            let total = 0;
+            let count = 0;
+            
+            snapshot.forEach(child => {
+                const corrida = child.val();
+                const dataCorrida = new Date(corrida.timestamp);
+                
+                if (dataCorrida >= hoje && corrida.status === 'finalizada') {
+                    total += corrida.price;
+                    count++;
+                }
+            });
+            
+            document.getElementById('ganhosHoje').textContent = Utils.formatPrice(total);
+            document.getElementById('corridasHoje').textContent = count;
+        }
+        
+        function carregarUltimasCorridas() {
+            corridasRef
+                .orderByChild('entregadorId')
+                .equalTo(entregadorId)
+                .limitToLast(5)
+                .on('value', snapshot => {
+                    const container = document.getElementById('ultimasCorridas');
+                    container.innerHTML = '';
+                    
+                    snapshot.forEach(child => {
+                        const corrida = child.val();
+                        container.innerHTML += `
+                            <div class="list-item">
+                                <div class="item-avatar">📦</div>
+                                <div class="item-info">
+                                    <div class="item-title">${corrida.serviceType} - ${corrida.clienteNome}</div>
+                                    <div class="item-subtitle">${Utils.formatDate(corrida.timestamp)}</div>
+                                </div>
+                                <div class="item-status ${corrida.status === 'finalizada' ? 'status-approved' : 'status-pending'}">
+                                    ${corrida.status}
+                                </div>
+                            </div>
+                        `;
+                    });
+                });
+        }
+        
+        document.getElementById('perfilBtn').addEventListener('click', () => {
+            window.location.href = 'perfil.html';
+        });
+    </script>
+</body>
+</html>

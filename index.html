@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CaririExpress - Entregas e Serviços</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="img/icon-192.png">
+    <meta name="theme-color" content="#00A86B">
+</head>
+<body>
+    <div class="splash-screen">
+        <div class="splash-content">
+            <img src="img/logo.png" alt="CaririExpress" class="splash-logo">
+            <h1>CaririExpress</h1>
+            <p>Conectando você aos melhores serviços</p>
+            <div class="spinner"></div>
+        </div>
+    </div>
+
+    <div class="main-content hidden">
+        <div class="landing-container">
+            <div class="landing-header">
+                <img src="img/logo.png" alt="CaririExpress" class="logo">
+                <h1>Bem-vindo ao CaririExpress</h1>
+                <p>Escolha como deseja continuar</p>
+            </div>
+            
+            <div class="landing-options">
+                <a href="cliente/login.html" class="option-card cliente">
+                    <div class="option-icon">👤</div>
+                    <h3>Sou Cliente</h3>
+                    <p>Peça entregas e serviços</p>
+                </a>
+                
+                <a href="entregador/login.html" class="option-card entregador">
+                    <div class="option-icon">🛵</div>
+                    <h3>Sou Entregador</h3>
+                    <p>Faça entregas e ganhe dinheiro</p>
+                </a>
+                
+                <a href="admin/login.html" class="option-card admin">
+                    <div class="option-icon">⚙️</div>
+                    <h3>Administrador</h3>
+                    <p>Acessar painel administrativo</p>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/firebase-config.js"></script>
+    <script>
+        // Splash screen
+        setTimeout(() => {
+            document.querySelector('.splash-screen').style.opacity = '0';
+            setTimeout(() => {
+                document.querySelector('.splash-screen').style.display = 'none';
+                document.querySelector('.main-content').classList.remove('hidden');
+            }, 500);
+        }, 2000);
+
+        // Register Service Worker for PWA
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('service-worker.js')
+                    .then(registration => console.log('ServiceWorker registered'))
+                    .catch(err => console.log('ServiceWorker registration failed: ', err));
+            });
+        }
+    </script>
+</body>
+</html>

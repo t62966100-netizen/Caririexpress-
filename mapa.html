@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Acompanhar Corrida - CaririExpress</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="container" style="padding-bottom: 0;">
+        <!-- Header -->
+        <div class="flex-between mb-10">
+            <button onclick="window.history.back()" class="btn-icon">←</button>
+            <h2 class="text-green">Acompanhar Corrida</h2>
+            <button id="chatBtn" class="btn-icon">💬</button>
+        </div>
+        
+        <!-- Status da corrida -->
+        <div class="status-bar mb-10">
+            <div id="corridaStatus" class="status">Procurando entregador...</div>
+        </div>
+        
+        <!-- Mapa principal -->
+        <div class="map-container" style="height: 400px;">
+            <div id="mainMap"></div>
+        </div>
+        
+        <!-- Informações do entregador -->
+        <div id="entregadorInfo" class="ride-card hidden mt-10">
+            <div class="flex-between mb-10">
+                <div class="flex">
+                    <div class="item-avatar">🛵</div>
+                    <div>
+                        <h3 id="entregadorNome">Nome do Entregador</h3>
+                        <p id="entregadorVeiculo">Veículo</p>
+                    </div>
+                </div>
+                <div>
+                    <span class="rating">⭐ 4.8</span>
+                </div>
+            </div>
+            
+            <div class="flex-between mb-10">
+                <span>Chega em:</span>
+                <span id="tempoChegada" class="text-green">5 min</span>
+            </div>
+            
+            <button id="ligarBtn" class="btn btn-outline mb-10">📞 Ligar</button>
+        </div>
+        
+        <!-- Detalhes da corrida -->
+        <div class="ride-card mt-10">
+            <div class="timeline">
+                <div class="timeline-item completed">
+                    <p><strong>Origem:</strong> <span id="origemEndereco">Carregando...</span></p>
+                </div>
+                <div class="timeline-item pending">
+                    <p><strong>Destino:</strong> <span id="destinoEndereco">Carregando...</span></p>
+                </div>
+            </div>
+            
+            <div class="flex-between mt-10">
+                <span>Valor:</span>
+                <span id="corridaPreco" class="text-green" style="font-size: 20px;">R$ 0,00</span>
+            </div>
+        </div>
+        
+        <!-- Botão cancelar -->
+        <button id="cancelarBtn" class="btn btn-secondary mt-10">Cancelar Corrida</button>
+    </div>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-storage.js"></script>
+    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAEbjS88LvJi6z7dFucyj7vDFn9Tv-Asac&libraries=places,geometry"></script>
+    <script src="../js/firebase-config.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/maps.js"></script>
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const corridaId = urlParams.get('corridaId');
+        const mapManager = new MapManager();
+        let corridaRef = null;
+        let corridaData = null;
+        
+        if (!corridaId) {
+            window.location.href = 'home.html';
+        }
+        
+        // Inicializar mapa
+        mapManager.initMap('mainMap');
+        
+        // Ouvir atualizações da corrida
+        corridaRef = db.ref(`corridas/${corridaId}`);
+        corridaRef.on('value', snapshot => {
+            const data = snapshot.val();
+            if (!data) return;
+            
+            corridaData = data;
+            atualizarUI(data);
+            
+            if (data.status === 'aceita' && data.entregadorId) {
+                carregarEntregador(data.entregadorId);
+                mostrarRota(data);
+                monitorarEntregador(data.entregadorId);
+            }
+        });
+        
+        function atualizarUI(data) {
+            document.getElementById('origemEndereco').textContent = data.origem.address;
+            document.getElementById('destinoEndereco').textContent = data.destino.address;
+            document.getElementById('corridaPreco').textContent = Utils.formatPrice(data.price);
+            
+            // Atualizar status
+            const statusElement = document.getElementById('corridaStatus');
+            switch(data.status) {
+                case 'pendente':
+                    statusElement.textContent = 'Procurando entregador...';
+                    statusElement.className = 'status pending';
+                    break;
+                case 'aceita':
+                    statusElement.textContent = 'Entregador a caminho';
+                    statusElement.className = 'status approved';
+                    document.getElementById('entregadorInfo').classList.remove('hidden');
+                    break;
+                case 'iniciada':
+                    statusElement.textContent = 'Em andamento';
+                    statusElement.className = 'status approved';
+                    break;
+                case 'finalizada':
+                    statusElement.textContent = 'Corrida finalizada';
+                    statusElement.className = 'status completed';
+                    document.getElementById('cancelarBtn').style.display = 'none';
+                    
+                    // Mostrar avaliação após 3 segundos
+                    setTimeout(() => {
+                        mostrarAvaliacao();
+                    }, 3000);
+                    break;
+                case 'cancelada':
+                    statusElement.textContent = 'Corrida cancelada';
+                    statusElement.className = 'status rejected';
+                    break;
+            }
+        }
+        
+        function carregarEntregador(entregadorId) {
+            getEntregadorData(entregadorId).then(snapshot => {
+                const entregador = snapshot.val();
+                if (entregador) {
+                    document.getElementById('entregadorNome').textContent = entregador.nome;
+                    document.getElementById('entregadorVeiculo').textContent = entregador.veiculo || 'Moto';
+                }
+            });
+        }
+        
+        function mostrarRota(data) {
+            mapManager.calculateRoute(
+                new google.maps.LatLng(data.origem.lat, data.origem.lng),
+                new google.maps.LatLng(data.destino.lat, data.destino.lng)
+            );
+            
+            // Adicionar marcadores
+            mapManager.addMarker(data.origem, {
+                icon: {
+                    url: 'https://maps.google.com/mapfiles/ms/icons/green-dot.png',
+                    scaledSize: new google.maps.Size(40, 40)
+                },
+                title: 'Origem'
+            });
+            
+            mapManager.addMarker(data.destino, {
+                icon: {
+                    url: 'https://maps.google.com/mapfiles/ms/icons/red-dot.png',
+                    scaledSize: new google.maps.Size(40, 40)
+                },
+                title: 'Destino'
+            });
+        }
+        
+        function monitorarEntregador(entregadorId) {
+            entregadoresRef.child(entregadorId).child('location').on('value', snapshot => {
+                const location = snapshot.val();
+                if (location && corridaData) {
+                    // Atualizar posição do entregador no mapa
+                    mapManager.clearMarkers();
+                    mapManager.addMarker(location, {
+                        icon: {
+                            url: 'https://maps.google.com/mapfiles/ms/icons/motorbike.png',
+                            scaledSize: new google.maps.Size(40, 40)
+                        },
+                        title: 'Entregador'
+                    });
+                    
+                    // Calcular distância e tempo até o cliente
+                    const distance = Utils.calculateDistance(
+                        location.lat, location.lng,
+                        corridaData.origem.lat, corridaData.origem.lng
+                    );
+                    
+                    // Estimar tempo (velocidade média 30km/h)
+                    const minutes = Math.ceil(distance * 2);
+                    document.getElementById('tempoChegada').textContent = `${minutes} min`;
+                }
+            });
+        }
+        
+        document.getElementById('chatBtn').addEventListener('click', () => {
+            window.location.href = `chat.html?corridaId=${corridaId}`;
+        });
+        
+        document.getElementById('ligarBtn').addEventListener('click', () => {
+            if (corridaData && corridaData.entregadorTelefone) {
+                window.location.href = `tel:${corridaData.entregadorTelefone}`;
+            }
+        });
+        
+        document.getElementById('cancelarBtn').addEventListener('click', async () => {
+            const confirmado = await Utils.confirm('Deseja realmente cancelar esta corrida?');
+            if (confirmado) {
+                await updateCorrida(corridaId, {
+                    status: 'cancelada',
+                    canceladoPor: 'cliente'
+                });
+                
+                Utils.showNotification('Corrida cancelada', 'warning');
+                setTimeout(() => {
+                    window.location.href = 'home.html';
+                }, 1500);
+            }
+        });
+        
+        function mostrarAvaliacao() {
+            const modal = document.createElement('div');
+            modal.className = 'modal';
+            modal.innerHTML = `
+                <div class="modal-content">
+                    <h3>Avalie o entregador</h3>
+                    <p>Como foi sua experiência?</p>
+                    
+                    <div class="rating" id="ratingStars">
+                        <span class="star" data-rating="1">★</span>
+                        <span class="star" data-rating="2">★</span>
+                        <span class="star" data-rating="3">★</span>
+                        <span class="star" data-rating="4">★</span>
+                        <span class="star" data-rating="5">★</span>
+                    </div>
+                    
+                    <div class="form-group">
+                        <textarea id="avaliacaoComentario" placeholder="Deixe um comentário (opcional)"></textarea>
+                    </div>
+                    
+                    <button class="btn btn-primary" id="enviarAvaliacao">Enviar avaliação</button>
+                </div>
+            `;
+            
+            document.body.appendChild(modal);
+            
+            let rating = 0;
+            
+            document.querySelectorAll('.star').forEach(star => {
+                star.addEventListener('mouseover', function() {
+                    const value = this.dataset.rating;
+                    document.querySelectorAll('.star').forEach((s, i) => {
+                        if (i < value) {
+                            s.classList.add('active');
+                        } else {
+                            s.classList.remove('active');
+                        }
+                    });
+                });
+                
+                star.addEventListener('click', function() {
+                    rating = this.dataset.rating;
+                });
+            });
+            
+            document.getElementById('enviarAvaliacao').addEventListener('click', async () => {
+                if (rating === 0) {
+                    Utils.showNotification('Selecione uma nota', 'warning');
+                    return;
+                }
+                
+                await corridasRef.child(corridaId).child('avaliacao').set({
+                    nota: rating,
+                    comentario: document.getElementById('avaliacaoComentario').value,
+                    timestamp: firebase.database.ServerValue.TIMESTAMP
+                });
+                
+                modal.remove();
+                Utils.showNotification('Avaliação enviada! Obrigado!', 'success');
+            });
+        }
+    </script>
+</body>
+</html>

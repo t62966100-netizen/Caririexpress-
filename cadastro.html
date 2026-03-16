@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cadastro - CaririExpress Cliente</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="form-container">
+            <div class="form-header">
+                <img src="../img/logo.png" alt="CaririExpress" style="width: 80px; margin-bottom: 10px;">
+                <h2>Crie sua conta</h2>
+                <p>Comece a usar o CaririExpress</p>
+            </div>
+            
+            <form id="cadastroForm">
+                <div class="form-group">
+                    <label for="nome">Nome completo</label>
+                    <input type="text" id="nome" placeholder="Digite seu nome" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="telefone">Telefone</label>
+                    <input type="tel" id="telefone" class="mask-phone" placeholder="(99) 99999-9999" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="email">E-mail</label>
+                    <input type="email" id="email" placeholder="Digite seu e-mail" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="password">Senha</label>
+                    <input type="password" id="password" placeholder="Crie uma senha" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="confirmPassword">Confirmar senha</label>
+                    <input type="password" id="confirmPassword" placeholder="Confirme sua senha" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="foto">Foto do perfil (opcional)</label>
+                    <input type="file" id="foto" accept="image/*">
+                </div>
+                
+                <div class="form-group">
+                    <label class="flex">
+                        <input type="checkbox" id="terms" required> 
+                        <span>Li e aceito os <a href="#" class="text-green">Termos de Uso</a></span>
+                    </label>
+                </div>
+                
+                <button type="submit" class="btn btn-primary btn-large">Cadastrar</button>
+                
+                <div class="text-center mt-20">
+                    <a href="login.html" class="text-green">Já tem uma conta? Faça login</a>
+                </div>
+            </form>
+            
+            <div class="text-center mt-20">
+                <a href="../index.html" class="btn btn-outline">Voltar</a>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-storage.js"></script>
+    <script src="../js/firebase-config.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script>
+        document.getElementById('cadastroForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const password = document.getElementById('password').value;
+            const confirmPassword = document.getElementById('confirmPassword').value;
+            
+            if (password !== confirmPassword) {
+                Utils.showNotification('As senhas não coincidem', 'error');
+                return;
+            }
+            
+            const userData = {
+                nome: document.getElementById('nome').value,
+                telefone: document.getElementById('telefone').value,
+                email: document.getElementById('email').value,
+                password: password,
+                foto: document.getElementById('foto').files[0]
+            };
+            
+            Utils.showLoading();
+            
+            const result = await authManager.registerCliente(userData);
+            
+            Utils.hideLoading();
+            
+            if (result.success) {
+                Utils.showNotification('Cadastro realizado com sucesso!', 'success');
+                setTimeout(() => {
+                    window.location.href = 'home.html';
+                }, 1500);
+            } else {
+                Utils.showNotification(result.error, 'error');
+            }
+        });
+    </script>
+</body>
+</html>

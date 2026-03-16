@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Home - CaririExpress Cliente</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <div class="flex-between mb-20">
+            <div>
+                <h1 class="text-green">CaririExpress</h1>
+                <p id="userName" class="text-gray">Olá, Usuário</p>
+            </div>
+            <div class="flex">
+                <button id="notificationBtn" class="btn-icon">🔔</button>
+                <button id="profileBtn" class="btn-icon">👤</button>
+            </div>
+        </div>
+        
+        <!-- Mapa rápido -->
+        <div class="map-container mb-20">
+            <div id="miniMap" style="height: 150px;"></div>
+        </div>
+        
+        <!-- Serviços -->
+        <h3 class="mb-10">O que você precisa?</h3>
+        <div class="services-grid mb-20">
+            <div class="service-card" data-service="entrega">
+                <div class="service-icon">📦</div>
+                <h3>Entrega de Pacote</h3>
+            </div>
+            <div class="service-card" data-service="mototaxi">
+                <div class="service-icon">🛵</div>
+                <h3>Mototáxi</h3>
+            </div>
+            <div class="service-card" data-service="mercado">
+                <div class="service-icon">🛒</div>
+                <h3>Compras no Mercado</h3>
+            </div>
+            <div class="service-card" data-service="profissional">
+                <div class="service-icon">🔧</div>
+                <h3>Chamar Profissional</h3>
+            </div>
+        </div>
+        
+        <!-- Origem e Destino -->
+        <div class="form-group">
+            <label>📍 Origem</label>
+            <input type="text" id="origem" placeholder="Digite seu endereço" class="mb-10">
+        </div>
+        
+        <div class="form-group">
+            <label>🎯 Destino</label>
+            <input type="text" id="destino" placeholder="Para onde vai?">
+        </div>
+        
+        <button id="useCurrentLocation" class="btn btn-outline mb-20">
+            📍 Usar localização atual
+        </button>
+        
+        <!-- Informações da corrida -->
+        <div id="rideInfo" class="ride-card hidden mb-20">
+            <div class="flex-between mb-10">
+                <span>Distância:</span>
+                <span id="distance" class="text-green">0 km</span>
+            </div>
+            <div class="flex-between mb-10">
+                <span>Tempo estimado:</span>
+                <span id="time" class="text-green">0 min</span>
+            </div>
+            <div class="flex-between">
+                <span>Valor:</span>
+                <span id="price" class="text-green" style="font-size: 24px;">R$ 0,00</span>
+            </div>
+        </div>
+        
+        <!-- Botão solicitar -->
+        <button id="solicitarBtn" class="btn btn-primary btn-large" disabled>
+            Solicitar Serviço
+        </button>
+        
+        <!-- Entregadores próximos -->
+        <div class="mt-20">
+            <h3 class="mb-10">🛵 Entregadores próximos</h3>
+            <div id="entregadoresProximos" class="list-container">
+                <!-- Lista será preenchida via JS -->
+            </div>
+        </div>
+    </div>
+    
+    <!-- Menu inferior -->
+    <nav class="bottom-nav">
+        <a href="home.html" class="nav-item active">
+            <span class="nav-icon">🏠</span>
+            <span>Início</span>
+        </a>
+        <a href="mapa.html" class="nav-item">
+            <span class="nav-icon">🗺️</span>
+            <span>Mapa</span>
+        </a>
+        <a href="historico.html" class="nav-item">
+            <span class="nav-icon">📋</span>
+            <span>Histórico</span>
+        </a>
+        <a href="perfil.html" class="nav-item">
+            <span class="nav-icon">👤</span>
+            <span>Perfil</span>
+        </a>
+    </nav>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-storage.js"></script>
+    <script src="https://maps.googleapis.com/maps/api/js?key=SUA_API_KEY&libraries=places,geometry"></script>
+    <script src="../js/firebase-config.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/maps.js"></script>
+    <script>
+        // Inicialização
+        const mapManager = new MapManager();
+        let selectedService = null;
+        let origemCoords = null;
+        let destinoCoords = null;
+        
+        // Carregar dados do usuário
+        auth.onAuthStateChanged(async user => {
+            if (user) {
+                const userData = await getUserData(user.uid);
+                if (userData.exists()) {
+                    const data = userData.val();
+                    document.getElementById('userName').textContent = `Olá, ${data.nome.split(' ')[0]}`;
+                }
+            } else {
+                window.location.href = 'login.html';
+            }
+        });
+        
+        // Inicializar mapa
+        mapManager.getUserLocation().then(location => {
+            mapManager.initMap('miniMap', {
+                center: location,
+                zoom: 14,
+                disableDefaultUI: true
+            });
+            mapManager.addUserMarker();
+            carregarEntregadoresProximos(location);
+        });
+        
+        // Selecionar serviço
+        document.querySelectorAll('.service-card').forEach(card => {
+            card.addEventListener('click', function() {
+                document.querySelectorAll('.service-card').forEach(c => c.classList.remove('selected'));
+                this.classList.add('selected');
+                selectedService = this.dataset.service;
+                calcularPreco();
+            });
+        });
+        
+        // Usar localização atual
+        document.getElementById('useCurrentLocation').addEventListener('click', async () => {
+            try {
+                const location = await mapManager.getUserLocation();
+                origemCoords = location;
+                const address = await mapManager.reverseGeocode(location.lat, location.lng);
+                document.getElementById('origem').value = address;
+            } catch (error) {
+                Utils.showNotification('Erro ao obter localização', 'error');
+            }
+        });
+        
+        // Autocomplete de endereços
+        const origemInput = document.getElementById('origem');
+        const destinoInput = document.getElementById('destino');
+        
+        const origemAutocomplete = new google.maps.places.Autocomplete(origemInput);
+        const destinoAutocomplete = new google.maps.places.Autocomplete(destinoInput);
+        
+        origemAutocomplete.addListener('place_changed', () => {
+            const place = origemAutocomplete.getPlace();
+            origemCoords = {
+                lat: place.geometry.location.lat(),
+                lng: place.geometry.location.lng()
+            };
+            calcularPreco();
+        });
+        
+        destinoAutocomplete.addListener('place_changed', () => {
+            const place = destinoAutocomplete.getPlace();
+            destinoCoords = {
+                lat: place.geometry.location.lat(),
+                lng: place.geometry.location.lng()
+            };
+            calcularPreco();
+        });
+        
+        // Calcular preço
+        async function calcularPreco() {
+            if (origemCoords && destinoCoords && selectedService) {
+                try {
+                    const distance = Utils.calculateDistance(
+                        origemCoords.lat, origemCoords.lng,
+                        destinoCoords.lat, destinoCoords.lng
+                    );
+                    
+                    const price = Utils.calculatePrice(distance, selectedService);
+                    
+                    document.getElementById('distance').textContent = `${distance} km`;
+                    document.getElementById('price').textContent = Utils.formatPrice(price);
+                    document.getElementById('rideInfo').classList.remove('hidden');
+                    document.getElementById('solicitarBtn').disabled = false;
+                    
+                    // Calcular tempo estimado
+                    const matrix = await mapManager.calculateDistanceMatrix(
+                        [new google.maps.LatLng(origemCoords.lat, origemCoords.lng)],
+                        [new google.maps.LatLng(destinoCoords.lat, destinoCoords.lng)]
+                    );
+                    
+                    if (matrix.rows[0].elements[0].duration) {
+                        const minutes = Math.ceil(matrix.rows[0].elements[0].duration.value / 60);
+                        document.getElementById('time').textContent = `${minutes} min`;
+                    }
+                } catch (error) {
+                    console.error('Erro ao calcular:', error);
+                }
+            }
+        }
+        
+        // Carregar entregadores próximos
+        function carregarEntregadoresProximos(location) {
+            entregadoresRef.orderByChild('status').equalTo('online').on('value', snapshot => {
+                const entregadores = [];
+                snapshot.forEach(child => {
+                    const entregador = child.val();
+                    if (entregador.location && entregador.aprovado) {
+                        const distance = Utils.calculateDistance(
+                            location.lat, location.lng,
+                            entregador.location.lat, entregador.location.lng
+                        );
+                        
+                        if (distance <= 10) { // Raio de 10km
+                            entregadores.push({
+                                ...entregador,
+                                id: child.key,
+                                distance
+                            });
+                        }
+                    }
+                });
+                
+                // Ordenar por distância
+                entregadores.sort((a, b) => a.distance - b.distance);
+                
+                // Renderizar lista
+                const container = document.getElementById('entregadoresProximos');
+                if (entregadores.length === 0) {
+                    container.innerHTML = '<p class="text-center text-gray">Nenhum entregador próximo no momento</p>';
+                } else {
+                    container.innerHTML = entregadores.map(e => `
+                        <div class="list-item">
+                            <div class="item-avatar">🛵</div>
+                            <div class="item-info">
+                                <div class="item-title">${e.nome}</div>
+                                <div class="item-subtitle">${e.distance} km de distância</div>
+                            </div>
+                            <div class="item-status status-approved">Online</div>
+                        </div>
+                    `).join('');
+                }
+            });
+        }
+        
+        // Solicitar serviço
+        document.getElementById('solicitarBtn').addEventListener('click', async () => {
+            const user = getCurrentUser();
+            if (!user) return;
+            
+            const userData = await getUserData(user.uid);
+            const userInfo = userData.val();
+            
+            const corrida = {
+                clienteId: user.uid,
+                clienteNome: userInfo.nome,
+                clienteTelefone: userInfo.telefone,
+                serviceType: selectedService,
+                origem: {
+                    address: document.getElementById('origem').value,
+                    lat: origemCoords.lat,
+                    lng: origemCoords.lng
+                },
+                destino: {
+                    address: document.getElementById('destino').value,
+                    lat: destinoCoords.lat,
+                    lng: destinoCoords.lng
+                },
+                distance: parseFloat(document.getElementById('distance').textContent),
+                price: parseFloat(document.getElementById('price').textContent.replace('R$', '').replace(',', '.')),
+                status: 'pendente',
+                timestamp: firebase.database.ServerValue.TIMESTAMP
+            };
+            
+            Utils.showLoading();
+            
+            try {
+                const result = await createCorrida(corrida);
+                
+                // Notificar entregadores próximos
+                notificacoesRef.orderByChild('entregadores').once('value', snapshot => {
+                    snapshot.forEach(child => {
+                        const entregador = child.val();
+                        if (entregador.status === 'online' && entregador.aprovado) {
+                            const distance = Utils.calculateDistance(
+                                origemCoords.lat, origemCoords.lng,
+                                entregador.location.lat, entregador.location.lng
+                            );
+                            
+                            if (distance <= 10) {
+                                sendNotification(child.key, {
+                                    type: 'nova_corrida',
+                                    corridaId: result.key,
+                                    title: 'Nova solicitação de corrida',
+                                    body: `Nova corrida de ${selectedService}`,
+                                    data: corrida
+                                });
+                            }
+                        }
+                    });
+                });
+                
+                Utils.hideLoading();
+                Utils.showNotification('Solicitação enviada!', 'success');
+                
+                // Redirecionar para acompanhamento
+                setTimeout(() => {
+                    window.location.href = `mapa.html?corridaId=${result.key}`;
+                }, 1500);
+            } catch (error) {
+                Utils.hideLoading();
+                Utils.showNotification('Erro ao solicitar serviço', 'error');
+            }
+        });
+        
+        // Notificações
+        document.getElementById('notificationBtn').addEventListener('click', () => {
+            // Abrir modal de notificações
+        });
+        
+        document.getElementById('profileBtn').addEventListener('click', () => {
+            window.location.href = 'perfil.html';
+        });
+    </script>
+</body>
+</html>
